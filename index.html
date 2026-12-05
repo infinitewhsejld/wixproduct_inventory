@@ -380,7 +380,7 @@ async function signIn(e){
 async function signOut(){
   const t=SESSION&&SESSION.access_token;clearSession();
   if(t)fetch(`${SUPABASE_URL}/auth/v1/logout`,{method:"POST",headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+t}}).catch(()=>{});
-  TX=[];SRC="none";SEL.clear();DSEL.clear();render();if(view==="stock")renderStock();showLogin()}
+  TX=[];SRC="none";SEL.clear();DSEL.clear();OSEL.clear();render();if(view==="stock")renderStock();if(view==="out")renderOut();showLogin()}
 async function fetchAll(){
   const token=await getToken();if(!token||!isAdmin(token))throw {code:"auth"};
   const page=1000,all=[];
@@ -557,7 +557,8 @@ $("oclr").onclick=()=>{OSEL.clear();$("o").querySelectorAll("input.rk").forEach(
 ["oasof","obr"].forEach(id=>$(id).onchange=renderOut);$("oq").oninput=renderOut;
 function exportOut(){
   const asOf=$("oasof").value||new Date().toISOString().slice(0,10),branch=$("obr").value||"ALL";
-  const rows=(OSEL.size?lastOut.filter(r=>OSEL.has(r.code)):lastOut).map(r=>[r.code,NAMES.get(r.code)||"",...r.by,r.total]);
+  const sel=OSEL.size?lastOut.filter(r=>OSEL.has(r.code)):[];
+  const rows=(sel.length?sel:lastOut).map(r=>[r.code,NAMES.get(r.code)||"",...r.by,r.total]);
   if(!rows.length)return;
   dlCSV(`out-of-stock_${branch}_${asOf}.csv`,[["Item","Product name",...BRANCHES,"Total"],...rows])}
 $("ocsv").onclick=exportOut;

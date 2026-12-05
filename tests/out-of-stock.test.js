@@ -24,4 +24,6 @@ assert.deepStrictEqual(outRows(["A"],m,br,"ALL","",names),[{code:"A",by:[-2,0],t
 m=mk({});
 assert.deepStrictEqual(outRows(["Z","L1"],m,br,"ALL","lamp",names).map(r=>r.code),["L1"]);
 assert.deepStrictEqual(outRows(["Z","L1"],m,br,"ALL","",names).map(r=>r.code),["L1","Z"]);
+assert.deepStrictEqual(outRows(["A"],mk({A:{WHSE:5,B1:0}}),br,"NOPE","",names),[]);
+assert.deepStrictEqual(outRows(["A"],mk({A:{WHSE:1,B1:-3}}),br,"B1","",names),[{code:"A",by:[1,-3],total:-2}]);
 console.log("out-of-stock tests passed");
