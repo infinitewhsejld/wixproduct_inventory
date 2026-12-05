@@ -245,6 +245,13 @@ function stockData(asOf){
     else if(t.type==="TRANSFER"){add(t.code,t.branch,-t.qty);if(BRANCHES.includes(t.to))add(t.code,t.to,t.qty)}
   });
   return m}
+/* OOS-START */
+function outRows(codes,m,branches,branch,q,names){
+  const ql=q.trim().toLowerCase(),bi=branches.indexOf(branch);
+  return codes.map(c=>{const r=m.get(c)||{},by=branches.map(b=>r[b]||0);return{code:c,by,total:by.reduce((a,x)=>a+x,0)}})
+    .filter(r=>(branch==="ALL"?!r.by.some(x=>x>0):bi>=0&&r.by[bi]<=0)&&(!ql||r.code.toLowerCase().includes(ql)||(names.get(r.code)||"").toLowerCase().includes(ql)))
+    .sort((a,b)=>a.code.localeCompare(b.code))}
+/* OOS-END */
 function renderStock(){
   const asOf=$("asof").value||"9999-12-31",q=$("sq").value.trim().toLowerCase(),hz=$("hz").checked,m=stockData(asOf);
   let rows=[...new Set(TX.map(t=>t.code))].map(c=>{const r=m.get(c)||{},by=BRANCHES.map(b=>r[b]||0);return{code:c,by,total:by.reduce((a,x)=>a+x,0)}});
