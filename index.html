@@ -135,9 +135,9 @@ thead .ck{z-index:4}
 tfoot td.ck{z-index:4}
 .ck input{width:16px;height:16px;margin:0;accent-color:var(--accent);cursor:pointer;vertical-align:middle}
 td.ck{cursor:pointer}
-#s .item,#t .item{left:40px}
-#s .pname,#t .pname{left:230px}
-#s tr.sel td.ck,#s tr.sel td.item,#s tr.sel td.pname,#t tr.sel td.ck,#t tr.sel td.item,#t tr.sel td.pname{background:var(--hov)}
+#s .item,#t .item,#o .item{left:40px}
+#s .pname,#t .pname,#o .pname{left:230px}
+#s tr.sel td.ck,#s tr.sel td.item,#s tr.sel td.pname,#t tr.sel td.ck,#t tr.sel td.item,#t tr.sel td.pname,#o tr.sel td.ck,#o tr.sel td.item,#o tr.sel td.pname{background:var(--hov)}
 .bar[hidden]{display:none}
 .selbar[hidden]{display:none}
 .selbar .row{display:flex;align-items:center;gap:8px;height:36px}
@@ -152,7 +152,7 @@ select option,select optgroup{background:#fff;color:#000}
     <svg width="40" height="40" viewBox="0 0 54 54" fill="none" stroke="currentColor"><circle cx="27" cy="27" r="25" stroke-width="2"/><path d="M27 27c-3-6-6.500-8-10-8a8 8 0 000 16c3.500 0 7-2 10-8s6.500-8 10-8a8 8 0 010 16c-3.500 0-7-2-10-8z" stroke-width="2.600"/></svg>
     <div><b>INFINITE LIGHTING</b><span>Daily inventory</span></div>
   </div>
-  <div class="tabs"><button id="tabD" class="on">Daily</button><button id="tabS">Stock by branch</button></div>
+  <div class="tabs"><button id="tabD" class="on">Daily</button><button id="tabS">Stock by branch</button><button id="tabO">Out of stock</button></div>
   <div class="ctl dv"><label for="mo">Period</label>
     <div class="field"><button class="nav" id="pv" aria-label="Previous month">‹</button><select id="mo"></select><i class="sep"></i><select id="yr"></select><button class="nav" id="nx" aria-label="Next month">›</button></div></div>
   <div class="ctl dv"><label for="br">Branch</label><div class="field"><select id="br"></select></div></div>
@@ -160,6 +160,9 @@ select option,select optgroup{background:#fff;color:#000}
   <div class="ctl stv" style="display:none"><label for="asof">As of</label><div class="field"><input id="asof" type="date" style="width:150px"></div></div>
   <div class="ctl stv" style="display:none"><label for="sq">Search item</label><div class="field"><input id="sq" type="search" placeholder="e.g. MFLN or 25W"></div></div>
   <div class="ctl stv" style="display:none"><label>&nbsp;</label><label class="toggle"><input type="checkbox" id="hz" checked> Hide items with zero stock everywhere</label></div>
+  <div class="ctl otv" style="display:none"><label for="oasof">As of</label><div class="field"><input id="oasof" type="date" style="width:150px"></div></div>
+  <div class="ctl otv" style="display:none"><label for="obr">Branch</label><div class="field"><select id="obr"></select></div></div>
+  <div class="ctl otv" style="display:none"><label for="oq">Search item</label><div class="field"><input id="oq" type="search" placeholder="e.g. MFLN or 25W"></div></div>
   <div class="ctl"><label>Data source</label><div class="field"><span id="st" class="st"></span><i class="sep"></i><button class="nav" id="rf" title="Refresh from API" aria-label="Refresh">↻</button></div></div>
   <div class="ctl dv"><label>&nbsp;</label><label class="toggle"><input type="checkbox" id="mv"> With movement only</label></div>
   <div class="ctl" style="margin-left:auto"><label id="who">Admin</label><button class="btn" id="lo" type="button">Sign out</button></div>
@@ -188,6 +191,12 @@ select option,select optgroup{background:#fff;color:#000}
   <div class="note">Quantity on hand per branch up to the "As of" date: IN adds, OUT subtracts, TRANSFER subtracts at the Branch and adds at Transfer To. <span style="color:var(--out)">Red</span> means the item was logged out before it was logged in.</div>
 </main>
 
+<main id="vOut" class="view" hidden>
+  <div class="bar"><div class="ctl selbar"><div class="row"><span class="cnt" id="ocount"></span><button class="btn" id="oclr" type="button" hidden>Clear</button><button class="btn pri" id="ocsv" type="button">Export CSV</button></div></div></div>
+  <div class="stats" id="ostats"></div>
+  <div class="wrap"><table id="o"></table></div>
+  <div class="note">Items with no stock left: All branches shows items with nothing on hand in any branch; a single branch shows items with zero or negative quantity there. Quantities are as of the selected date.</div>
+</main>
 
 <div class="ov" id="ov"><div class="md" role="dialog" aria-modal="true" aria-labelledby="mt">
   <div class="mh"><div><h2 id="mt"></h2><p id="ms"></p></div><button id="mx" aria-label="Close">&times;</button></div>
@@ -234,6 +243,7 @@ function rowsToTx(rows){
     tx.push({date,code:g(iC),branch:g(iB).toUpperCase(),type,qty,to:g(iTo).toUpperCase(),doc:g(iDoc),remarks:g(iR)});
   });
   return{tx,bad}}
+let OSEL=new Set(),lastOut=[];
 let view="daily",sSort={k:"code",d:1},SEL=new Set(),lastRows=[];
 function stockData(asOf){
   const m=new Map(),add=(c,b,q)=>{let r=m.get(c);if(!r){r={};m.set(c,r)}r[b]=(r[b]||0)+q};
@@ -245,6 +255,13 @@ function stockData(asOf){
     else if(t.type==="TRANSFER"){add(t.code,t.branch,-t.qty);if(BRANCHES.includes(t.to))add(t.code,t.to,t.qty)}
   });
   return m}
+/* OOS-START */
+function outRows(codes,m,branches,branch,q,names){
+  const ql=q.trim().toLowerCase(),bi=branches.indexOf(branch);
+  return codes.map(c=>{const r=m.get(c)||{},by=branches.map(b=>r[b]||0);return{code:c,by,total:by.reduce((a,x)=>a+x,0)}})
+    .filter(r=>(branch==="ALL"?!r.by.some(x=>x>0):bi>=0&&r.by[bi]<=0)&&(!ql||r.code.toLowerCase().includes(ql)||(names.get(r.code)||"").toLowerCase().includes(ql)))
+    .sort((a,b)=>a.code.localeCompare(b.code))}
+/* OOS-END */
 function renderStock(){
   const asOf=$("asof").value||"9999-12-31",q=$("sq").value.trim().toLowerCase(),hz=$("hz").checked,m=stockData(asOf);
   let rows=[...new Set(TX.map(t=>t.code))].map(c=>{const r=m.get(c)||{},by=BRANCHES.map(b=>r[b]||0);return{code:c,by,total:by.reduce((a,x)=>a+x,0)}});
@@ -263,12 +280,27 @@ function renderStock(){
   const bt=BRANCHES.map((b,i)=>rows.reduce((a,r)=>a+r.by[i],0));
   h+=`</tbody><tfoot><tr><td class="ck"></td><td class="item">Total units</td><td class="pname"></td>`+bt.map(v=>`<td class="sv">${v}</td>`).join("")+`<td class="sv tt">${bt.reduce((a,x)=>a+x,0)}</td></tr></tfoot>`;
   $("s").innerHTML=h;syncSel()}
+function renderOut(){
+  const asOf=$("oasof").value||"9999-12-31",branch=$("obr").value||"ALL",m=stockData(asOf);
+  const rows=outRows([...new Set(TX.map(t=>t.code))],m,BRANCHES,branch,$("oq").value,NAMES);
+  lastOut=rows;
+  const neg=rows.filter(r=>r.by.some(x=>x<0)).length;
+  $("ostats").innerHTML=`<div class="stat"><small>Out of stock items</small><strong>${rows.length}</strong></div><div class="stat o"><small>Negative qty</small><strong>${neg}</strong></div>`;
+  let h=`<thead><tr><th class="ck"><input type="checkbox" id="oka" aria-label="Select all"></th><th class="item">Item</th><th class="pname">Product name</th>`+BRANCHES.map(b=>`<th class="bh">${esc(b)}</th>`).join("")+`<th class="th" style="background:var(--beg)">Total</th></tr></thead><tbody>`;
+  rows.forEach(r=>{
+    const on=OSEL.has(r.code);
+    h+=`<tr${on?' class="sel"':""}><td class="ck"><input type="checkbox" class="rk" data-c="${esc(r.code)}"${on?" checked":""} aria-label="Select ${esc(r.code)}"></td><td class="item">${esc(r.code)}</td><td class="pname" style="${nameFs(NAMES.get(r.code))}" title="${esc(NAMES.get(r.code)||"")}">${esc(NAMES.get(r.code)||"")}</td>`+r.by.map(v=>v>0?`<td class="sv pos">${v}</td>`:v<0?`<td class="sv neg" title="Logged out before the stock was received">${v}</td>`:`<td class="sv z">–</td>`).join("")+`<td class="sv tt">${r.total}</td></tr>`});
+  if(!rows.length)h+=`<tr><td colspan="${BRANCHES.length+4}" class="empty">${SRC==="live"?"No out-of-stock items.":"No data. Not connected to the database."}</td></tr>`;
+  h+="</tbody>";
+  $("o").innerHTML=h;syncOSel()}
 function showView(v){
-  view=v;$("vDaily").hidden=v!=="daily";$("vStock").hidden=v!=="stock";
+  view=v;$("vDaily").hidden=v!=="daily";$("vStock").hidden=v!=="stock";$("vOut").hidden=v!=="out";
   document.querySelectorAll(".dv").forEach(e=>e.style.display=v==="daily"?"":"none");
   document.querySelectorAll(".stv").forEach(e=>e.style.display=v==="stock"?"":"none");
+  document.querySelectorAll(".otv").forEach(e=>e.style.display=v==="out"?"":"none");
+  $("tabO").classList.toggle("on",v==="out");
   $("tabD").classList.toggle("on",v==="daily");$("tabS").classList.toggle("on",v==="stock");
-  v==="stock"?renderStock():render()}
+  v==="stock"?renderStock():v==="out"?renderOut():render()}
 let NAMES=new Map();
 function applyData(){
   NAMES=new Map();TX.forEach(t=>{if(t.name&&!NAMES.has(t.code))NAMES.set(t.code,t.name)});
@@ -282,7 +314,11 @@ function applyData(){
   const last=TX.reduce((a,t)=>t.date>a?t.date:a,"");
   if(last){$("yr").value=last.slice(0,4);$("mo").value=+last.slice(5,7)-1}
   const td=new Date().toISOString().slice(0,10);$("asof").value=last>td?last:td;
-  render();if(view==="stock")renderStock()}
+  const ob=$("obr").value;
+  $("obr").innerHTML=["ALL",...BRANCHES].map(b=>`<option>${esc(b)}</option>`).join("");
+  $("obr").value=["ALL",...BRANCHES].includes(ob)?ob:"ALL";
+  $("oasof").value=$("asof").value;
+  render();if(view==="stock")renderStock();if(view==="out")renderOut()}
 function setStatus(k,x){
   const el=$("st"),dot=k==="live"?"var(--in)":k==="loading"?"var(--accent)":k==="error"?"var(--out)":"var(--warn)";
   let t="";
@@ -344,7 +380,7 @@ async function signIn(e){
 async function signOut(){
   const t=SESSION&&SESSION.access_token;clearSession();
   if(t)fetch(`${SUPABASE_URL}/auth/v1/logout`,{method:"POST",headers:{apikey:SUPABASE_KEY,Authorization:"Bearer "+t}}).catch(()=>{});
-  TX=[];SRC="none";SEL.clear();DSEL.clear();render();if(view==="stock")renderStock();showLogin()}
+  TX=[];SRC="none";SEL.clear();DSEL.clear();OSEL.clear();render();if(view==="stock")renderStock();if(view==="out")renderOut();showLogin()}
 async function fetchAll(){
   const token=await getToken();if(!token||!isAdmin(token))throw {code:"auth"};
   const page=1000,all=[];
@@ -462,7 +498,7 @@ $("br").innerHTML=BRANCHES.map(b=>`<option>${b}</option>`).join("");
 $("mo").value=8;$("yr").value=2026;
 ["mo","yr","br","mv"].forEach(id=>$(id).onchange=render);$("q").oninput=render;
 $("asof").value=new Date().toISOString().slice(0,10);
-$("tabD").onclick=()=>showView("daily");$("tabS").onclick=()=>showView("stock");
+$("tabD").onclick=()=>showView("daily");$("tabS").onclick=()=>showView("stock");$("tabO").onclick=()=>showView("out");
 $("asof").onchange=renderStock;$("hz").onchange=renderStock;$("sq").oninput=renderStock;
 $("s").addEventListener("click",e=>{const th=e.target.closest("th[data-k]");if(!th)return;const k=th.dataset.k;sSort=sSort.k===k?{k,d:-sSort.d}:{k,d:k==="code"?1:-1};renderStock()});
 /* ---- Row selection + CSV export (Stock by branch) ---- */
@@ -498,6 +534,34 @@ function dlCSV(name,table){
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 $("selcsv").onclick=exportSel;
+/* Out of stock tab: selection + export */
+function syncOSel(){
+  const vis=new Set(lastOut.map(r=>r.code)),n=OSEL.size,hid=[...OSEL].filter(c=>!vis.has(c)).length;
+  $("oclr").hidden=!n;
+  $("ocount").innerHTML=n?n+" selected"+(hid?` <small>(${hid} hidden by filters)</small>`:""):`${lastOut.length} items <small>(none selected: export includes all)</small>`;
+  const a=$("oka");
+  if(a){const k=lastOut.filter(r=>OSEL.has(r.code)).length;a.checked=!!lastOut.length&&k===lastOut.length;a.indeterminate=k>0&&k<lastOut.length}}
+$("o").addEventListener("change",e=>{
+  const t=e.target;
+  if(t.id==="oka"){
+    lastOut.forEach(r=>t.checked?OSEL.add(r.code):OSEL.delete(r.code));
+    $("o").querySelectorAll("input.rk").forEach(x=>{x.checked=t.checked;x.closest("tr").classList.toggle("sel",t.checked)});
+    syncOSel();return}
+  if(t.classList.contains("rk")){
+    t.checked?OSEL.add(t.dataset.c):OSEL.delete(t.dataset.c);
+    t.closest("tr").classList.toggle("sel",t.checked);syncOSel()}});
+$("o").addEventListener("click",e=>{
+  const c=e.target.closest("td.ck,th.ck");
+  if(c&&e.target.tagName!=="INPUT"){const i=c.querySelector("input");if(i)i.click()}});
+$("oclr").onclick=()=>{OSEL.clear();$("o").querySelectorAll("input.rk").forEach(x=>{x.checked=false;x.closest("tr").classList.remove("sel")});syncOSel()};
+["oasof","obr"].forEach(id=>$(id).onchange=renderOut);$("oq").oninput=renderOut;
+function exportOut(){
+  const asOf=$("oasof").value||new Date().toISOString().slice(0,10),branch=$("obr").value||"ALL";
+  const sel=OSEL.size?lastOut.filter(r=>OSEL.has(r.code)):[];
+  const rows=(sel.length?sel:lastOut).map(r=>[r.code,NAMES.get(r.code)||"",...r.by,r.total]);
+  if(!rows.length)return;
+  dlCSV(`out-of-stock_${branch}_${asOf}.csv`,[["Item","Product name",...BRANCHES,"Total"],...rows])}
+$("ocsv").onclick=exportOut;
 /* Daily table: same selection + export, for the month and branch currently shown */
 function syncDSel(){
   const vis=new Set(lastD.map(r=>r.code)),n=DSEL.size,hid=[...DSEL].filter(c=>!vis.has(c)).length;
